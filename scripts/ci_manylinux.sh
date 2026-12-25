@@ -18,6 +18,6 @@ scripts/verify_glibc228.sh
 cargo test --release --locked
 
 ./target/release/rapidocr-rs check
-./target/release/rapidocr-rs ocr --json tests/fixtures/sample_en_zh.png \
-    | grep -q 'RapidOCR-RS 2026'
+ocr_json="$(./target/release/rapidocr-rs ocr --json tests/fixtures/sample_en_zh.png)"
+grep -q 'RapidOCR-RS 2026' <<<"$ocr_json"
 scripts/smoke_sidecar.sh
