@@ -5,7 +5,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="${1:-$ROOT/target/release/rapidocr-rs}"
-ORT_LIB="${2:-$ROOT/.cache/onnxruntime-linux-x64-1.31.0/lib/libonnxruntime.so.1.31.0}"
+case "${ORT_ARCH_OVERRIDE:-$(uname -m)}" in
+    x86_64|amd64) ORT_ARCH="x64" ;;
+    aarch64|arm64) ORT_ARCH="aarch64" ;;
+    *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+ORT_LIB="${2:-$ROOT/.cache/onnxruntime-linux-${ORT_ARCH}-1.31.0/lib/libonnxruntime.so.1.31.0}"
 
 [[ -f "$BIN" ]] || { echo "missing binary: $BIN" >&2; exit 1; }
 [[ -f "$ORT_LIB" ]] || { echo "missing ONNX Runtime library: $ORT_LIB" >&2; exit 1; }

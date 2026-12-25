@@ -13,13 +13,13 @@
 - **两层接口**：
   - 命令行本地 OCR：`rapidocr-rs ocr`
   - Unix Socket sidecar：`rapidocr-rs serve`，行分隔 JSON 协议，见 [docs/protocol.md](docs/protocol.md)
-- **ONNX Runtime 1.31.0（官方动态库）**：使用微软官方 Linux x64 版 `libonnxruntime.so.1.31.0`，发布包随二进制附带该库与 `libonnxruntime_providers_shared.so`，通过 `$ORIGIN` rpath 从可执行文件同目录加载；目标机无需另装 ONNX Runtime。官方库实测最高依赖 `GLIBC_2.28`、`GLIBCXX_3.4.22`。
+- **ONNX Runtime 1.31.0（官方动态库）**：使用微软官方 Linux（x86_64 / aarch64）版 `libonnxruntime.so.1.31.0`，发布包随二进制附带该库与 `libonnxruntime_providers_shared.so`，通过 `$ORIGIN` rpath 从可执行文件同目录加载；目标机无需另装 ONNX Runtime。官方库实测最高依赖 `GLIBC_2.28`、`GLIBCXX_3.4.22`。
 - **资源可控**：默认关闭 ORT CPU memory arena；线程数默认 `min(可用 CPU, 4)`，可显式指定；sidecar 对并发推理串行化，避免多个大张量同时占用内存。
 - **可审计的 sidecar 协议**：严格未知字段校验、请求/图片大小上限、socket 权限 `0600`、结构化错误码、连接级错误隔离。
 
 ## 快速开始
 
-环境要求：Linux x86_64（sidecar 使用 Unix Domain Socket），Rust **≥ 1.92**（用 rustup 安装最新 stable），C/C++ 工具链与 curl。当前在 Debian 13、Rust 1.101.0 上验证。
+环境要求：Linux x86_64 / aarch64（sidecar 使用 Unix Domain Socket），Rust **≥ 1.92**（用 rustup 安装最新 stable），C/C++ 工具链与 curl。当前在 Debian 13、Rust 1.101.0 上验证。
 
 目标设备最低要求：**glibc ≥ 2.28** 且 `libstdc++` 提供 `GLIBCXX_3.4.22` + `CXXABI_1.3.11`（Debian 10、RHEL/Rocky 8 等自带版本满足）。要生产 glibc 2.28 兼容产物，请使用下面“glibc 2.28 兼容构建”一节的方式，不要在较新的系统上直接链接。
 
@@ -51,19 +51,24 @@ scripts/build.sh
 
 ### glibc 2.28 兼容构建
 
-二进制最终依赖的 glibc 符号版本由**链接环境**决定，因此必须在 glibc 2.28 的构建环境里完成最终链接。仓库使用 `manylinux_2_28`（AlmaLinux 8，glibc 2.28）作为构件环境，链接官方 ONNX Runtime 1.31.0 动态库：
+二进制最终依赖的 glibc 符号版本由**链接环境**决定，因此必须在 glibc 2.28 的构建环境里完成最终链接。仓库使用 `manylinux_2_28`（AlmaLinux 8，glibc 2.28）作为构件环境，链接官方 ONNX Runtime 1.31.0 动态库。脚本会按当前机器架构自动选择 x86_64 或 aarch64 工具链与官方库；CI 同时构建两种架构：
 
 ```bash
-# 本地需要 Docker；会构建镜像、编译、测试、校验并生成 dist/ 产物
+# 本地需要 Docker；按当前主机架构构建、编译、测试、校验并生成 dist/ 产物
 ./scripts/docker_build_glibc228.sh
 
 # 也可以直接跑 make 目标
 make glibc228
 ```
 
-推送 `main`、提交 PR 或手动触发（workflow_dispatch）时，`.github/workflows/ci.yml` 会在 GitHub Actions 中执行同一套流程，并在通过后上传 artifact `rapidocr-rs-linux-x86_64-glibc228`。
+推送 `main`、提交 PR 或手动触发（workflow_dispatch）时，`.github/workflows/ci.yml` 会在 GitHub Actions 中并行构建 x86_64（`ubuntu-24.04`）与 aarch64（`ubuntu-24.04-arm`）两套产物，并在通过后分别上传 artifact：
 
-发布包目录内容（`dist/rapidocr-rs-<version>-x86_64-linux-glibc228.tar.gz`）：
+- `rapidocr-rs-linux-x86_64-glibc228`
+- `rapidocr-rs-linux-aarch64-glibc228`
+
+本地 Docker 脚本只构建当前主机架构；要直接构建 aarch64 产物需要 ARM64 主机（CI 已覆盖）。
+
+发布包目录内容（`dist/rapidocr-rs-<version>-<x86_64|aarch64>-linux-glibc228.tar.gz`）：
 
 ```text
 rapidocr-rs

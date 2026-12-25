@@ -11,19 +11,28 @@ permissions:
 
 jobs:
   build-glibc228:
-    runs-on: ubuntu-24.04
+    name: build-glibc228 (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build, test and package in manylinux_2_28
+      - name: Build, test and package in manylinux_2_28 (${{ matrix.arch }})
         run: ./scripts/docker_build_glibc228.sh
 
-      - name: Upload glibc 2.28 release bundle
+      - name: Upload glibc 2.28 release bundle (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: rapidocr-rs-linux-x86_64-glibc228
+          name: rapidocr-rs-linux-${{ matrix.arch }}-glibc228
           path: |
             dist/*.tar.gz
             dist/*.sha256

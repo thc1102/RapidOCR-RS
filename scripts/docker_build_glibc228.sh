@@ -11,11 +11,24 @@ if ! command -v docker >/dev/null 2>&1; then
     exit 1
 fi
 
-IMAGE="${IMAGE:-rapidocr-rs-glibc228}"
+case "$(uname -m)" in
+    x86_64|amd64) MANYLINUX_ARCH="x86_64" ;;
+    aarch64|arm64) MANYLINUX_ARCH="aarch64" ;;
+    *)
+        echo "unsupported architecture: $(uname -m)" >&2
+        exit 1
+        ;;
+esac
+
+BASE_IMAGE="${BASE_IMAGE:-quay.io/pypa/manylinux_2_28_${MANYLINUX_ARCH}:2026.12.24-1}"
+IMAGE="${IMAGE:-rapidocr-rs-glibc228-${MANYLINUX_ARCH}}"
 HOME_DIR="$ROOT/.cache/docker-home"
 mkdir -p "$HOME_DIR"
 
-docker build --pull -f docker/glibc228.Dockerfile -t "$IMAGE" .
+docker build --pull \
+    --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+    -f docker/glibc228.Dockerfile \
+    -t "$IMAGE" .
 
 docker run --rm \
     --user "$(id -u):$(id -g)" \

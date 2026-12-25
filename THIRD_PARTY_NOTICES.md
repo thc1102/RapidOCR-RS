@@ -18,11 +18,16 @@ complete dependency tree and each crate's own license.
 | `libc` | MIT OR Apache-2.0 |
 
 ONNX Runtime itself is distributed by Microsoft under the MIT License.
-Release bundles include the official Linux x64 binaries from
-`onnxruntime-linux-x64-1.31.0.tgz`
-(<https://github.com/microsoft/onnxruntime/releases/tag/v1.31.0>,
-SHA-256 `cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57`):
-`libonnxruntime.so.1.31.0` and `libonnxruntime_providers_shared.so`.
+Release bundles include the official Linux binaries from
+<https://github.com/microsoft/onnxruntime/releases/tag/v1.31.0>:
+
+| Archive | SHA-256 |
+|---|---|
+| `onnxruntime-linux-x64-1.31.0.tgz` | `cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57` |
+| `onnxruntime-linux-aarch64-1.31.0.tgz` | `c5b8b3cca31f3d643a3b313b8f42e2d0f16a4fcefd02cda343d97bd5306afaab` |
+
+Each bundle contains `libonnxruntime.so.1.31.0` and
+`libonnxruntime_providers_shared.so`.
 
 ## Models
 

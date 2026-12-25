@@ -1,6 +1,8 @@
-# Build environment for x86_64 Linux binaries targeting glibc 2.28.
-# manylinux_2_28 is based on AlmaLinux 8 (glibc 2.28).
-FROM quay.io/pypa/manylinux_2_28_x86_64:2026.12.24-1
+# Build environment for Linux binaries targeting glibc 2.28.
+# manylinux_2_28 is based on AlmaLinux 8 (glibc 2.28); pass BASE_IMAGE to pick
+# the x86_64 or aarch64 image matching the host.
+ARG BASE_IMAGE=quay.io/pypa/manylinux_2_28_x86_64:2026.12.24-1
+FROM ${BASE_IMAGE}
 
 RUN dnf -y install --setopt=install_weak_deps=False \
         ca-certificates curl git tar gzip xz \

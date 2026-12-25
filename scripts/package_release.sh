@@ -7,8 +7,22 @@ cd "$ROOT"
 
 VERSION="${VERSION:-$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)}"
 ORT_VERSION="1.31.0"
-ORT_LIB_DIR="${ORT_LIB_DIR:-$ROOT/.cache/onnxruntime-linux-x64-${ORT_VERSION}/lib}"
-NAME="rapidocr-rs-${VERSION}-x86_64-linux-glibc228"
+case "${TARGET_ARCH:-$(uname -m)}" in
+    x86_64|amd64)
+        PACKAGE_ARCH="x86_64"
+        ORT_ARCH="x64"
+        ;;
+    aarch64|arm64)
+        PACKAGE_ARCH="aarch64"
+        ORT_ARCH="aarch64"
+        ;;
+    *)
+        echo "unsupported architecture: ${TARGET_ARCH:-$(uname -m)}" >&2
+        exit 1
+        ;;
+esac
+ORT_LIB_DIR="${ORT_LIB_DIR:-$ROOT/.cache/onnxruntime-linux-${ORT_ARCH}-${ORT_VERSION}/lib}"
+NAME="rapidocr-rs-${VERSION}-${PACKAGE_ARCH}-linux-glibc228"
 OUT="$ROOT/dist/$NAME"
 BIN="$ROOT/target/release/rapidocr-rs"
 
