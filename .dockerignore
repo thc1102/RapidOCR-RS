@@ -1,0 +1,10 @@
+/target
+/models/*.onnx
+/models/*.txt
+/.cache
+/dist
+/.refs
+/.venv
+/.git
+*.sock
+__pycache__

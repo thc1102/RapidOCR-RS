@@ -1,0 +1,9 @@
+/target/
+/.cache/
+/dist/
+/.refs/
+/.venv/
+/models/*.onnx
+/models/*.txt
+*.sock
+__pycache__/
