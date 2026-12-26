@@ -7,6 +7,12 @@ not download models implicitly.
 scripts/fetch_models.sh small
 ```
 
+On Windows:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_models.ps1 small
+```
+
 The expected filenames are:
 
 | Tier | Detection | Recognition | Optional fallback dictionary |
@@ -24,5 +30,5 @@ absent or when `--dict` is explicitly supplied.
 Model source: [RapidAI/RapidOCR](https://github.com/RapidAI/RapidOCR),
 ModelScope revision `v3.10.0`. See the project README for license notes.
 The binaries are intentionally ignored by git; fetch them with
-`scripts/fetch_models.sh`, which verifies SHA-256 checksums.
-
+`scripts/fetch_models.sh` or `scripts/fetch_models.ps1`, which verify the same
+SHA-256 checksums.

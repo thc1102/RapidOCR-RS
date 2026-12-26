@@ -9,7 +9,7 @@ use rapidocr_rs::{EngineConfig, Error, ModelTier, OcrEngine, RecognizeOptions, R
 #[command(
     name = "rapidocr-rs",
     version,
-    about = "PP-OCRv6 OCR engine and Unix-socket sidecar (onnxruntime + Rust)"
+    about = "PP-OCRv6 OCR engine and local sidecar (onnxruntime + Rust)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -20,7 +20,7 @@ struct Cli {
 enum Command {
     /// Run OCR locally on one image.
     Ocr(OcrArgs),
-    /// Serve newline-delimited JSON requests over a Unix domain socket.
+    /// Serve newline-delimited JSON requests over a Unix socket or Windows named pipe.
     Serve(ServeArgs),
     /// Send one OCR request to a running sidecar.
     Client(ClientArgs),
@@ -147,8 +147,14 @@ struct ServeArgs {
     model: ModelArgs,
 
     /// Unix domain socket path.
+    #[cfg(unix)]
     #[arg(long, value_name = "PATH", default_value = "/tmp/rapidocr-rs.sock")]
     socket: PathBuf,
+
+    /// Named pipe name (default: rapidocr-rs-<current user SID>).
+    #[cfg(windows)]
+    #[arg(long, value_name = "NAME")]
+    pipe_name: Option<String>,
 
     /// Maximum bytes per JSON request frame.
     #[arg(long, default_value_t = 64 * 1024 * 1024)]
@@ -170,8 +176,14 @@ struct ServeArgs {
 #[derive(Debug, Args)]
 struct ClientArgs {
     /// Unix domain socket path of the sidecar.
+    #[cfg(unix)]
     #[arg(long, value_name = "PATH", default_value = "/tmp/rapidocr-rs.sock")]
     socket: PathBuf,
+
+    /// Named pipe name of the sidecar (default: rapidocr-rs-<current user SID>).
+    #[cfg(windows)]
+    #[arg(long, value_name = "NAME")]
+    pipe_name: Option<String>,
 
     /// Input image.
     image: PathBuf,
@@ -267,28 +279,39 @@ fn run_check(args: CheckArgs) -> Result<()> {
 
 #[cfg(unix)]
 fn run_serve(args: ServeArgs) -> Result<()> {
-    let engine = OcrEngine::new(args.model.engine_config())?;
     let mut config = rapidocr_rs::server::ServerConfig::new(args.socket);
     config.max_request_bytes = args.max_request_bytes;
     config.max_image_bytes = args.max_image_bytes;
     config.idle_timeout = Duration::from_secs(args.idle_timeout_secs);
     config.max_connections = args.max_connections;
+    let engine = OcrEngine::new(args.model.engine_config())?;
     rapidocr_rs::server::run(config, engine)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn run_serve(args: ServeArgs) -> Result<()> {
+    let pipe_name = args
+        .pipe_name
+        .unwrap_or_else(rapidocr_rs::transport::default_pipe_name);
+    let mut config = rapidocr_rs::server::ServerConfig::new(pipe_name);
+    config.max_request_bytes = args.max_request_bytes;
+    config.max_image_bytes = args.max_image_bytes;
+    config.idle_timeout = Duration::from_secs(args.idle_timeout_secs);
+    config.max_connections = args.max_connections;
+    let engine = OcrEngine::new(args.model.engine_config())?;
+    rapidocr_rs::server::run(config, engine)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn run_serve(_args: ServeArgs) -> Result<()> {
     Err(Error::Config(
-        "serve requires Unix domain sockets (Linux/macOS)".to_string(),
+        "serve requires a Unix domain socket or a Windows named pipe".to_string(),
     ))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn run_client(args: ClientArgs) -> Result<()> {
-    use std::{
-        io::{BufRead, BufReader, Write},
-        os::unix::net::UnixStream,
-    };
+    use std::io::{BufRead, BufReader, Write};
 
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use rapidocr_rs::protocol::Request;
@@ -310,12 +333,7 @@ fn run_client(args: ClientArgs) -> Result<()> {
             unclip_ratio: args.unclip_ratio,
         },
     };
-    let mut stream = UnixStream::connect(&args.socket).map_err(|error| {
-        Error::Config(format!(
-            "failed to connect to sidecar at {}: {error}",
-            args.socket.display()
-        ))
-    })?;
+    let mut stream = connect_client(&args)?;
     let timeout = Some(Duration::from_secs(args.timeout_secs.max(1)));
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
@@ -359,10 +377,34 @@ fn run_client(args: ClientArgs) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
+#[cfg(unix)]
+fn connect_client(args: &ClientArgs) -> Result<rapidocr_rs::transport::LocalStream> {
+    rapidocr_rs::transport::LocalStream::connect(&args.socket).map_err(|error| {
+        Error::Config(format!(
+            "failed to connect to sidecar at {}: {error}",
+            args.socket.display()
+        ))
+    })
+}
+
+#[cfg(windows)]
+fn connect_client(args: &ClientArgs) -> Result<rapidocr_rs::transport::LocalStream> {
+    let pipe_name = args
+        .pipe_name
+        .clone()
+        .unwrap_or_else(rapidocr_rs::transport::default_pipe_name);
+    rapidocr_rs::transport::connect(&pipe_name).map_err(|error| {
+        Error::Config(format!(
+            "failed to connect to sidecar at {}: {error}",
+            rapidocr_rs::transport::pipe_display_name(&pipe_name)
+        ))
+    })
+}
+
+#[cfg(not(any(unix, windows)))]
 fn run_client(_args: ClientArgs) -> Result<()> {
     Err(Error::Config(
-        "client requires Unix domain sockets (Linux/macOS)".to_string(),
+        "client requires a Unix domain socket or a Windows named pipe".to_string(),
     ))
 }
 

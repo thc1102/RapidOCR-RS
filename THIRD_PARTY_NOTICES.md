@@ -16,18 +16,32 @@ complete dependency tree and each crate's own license.
 | `base64` | MIT OR Apache-2.0 |
 | `kamadak-exif` | BSD-2-Clause |
 | `libc` | MIT OR Apache-2.0 |
+| `windows-sys` | MIT OR Apache-2.0 |
 
 ONNX Runtime itself is distributed by Microsoft under the MIT License.
-Release bundles include the official Linux binaries from
+Release bundles include the official binaries from
 <https://github.com/microsoft/onnxruntime/releases/tag/v1.31.0>:
 
 | Archive | SHA-256 |
 |---|---|
 | `onnxruntime-linux-x64-1.31.0.tgz` | `cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57` |
 | `onnxruntime-linux-aarch64-1.31.0.tgz` | `c5b8b3cca31f3d643a3b313b8f42e2d0f16a4fcefd02cda343d97bd5306afaab` |
+| `onnxruntime-win-x64-1.31.0.zip` | `3958d8a44984160692c1b4ffd0de3cb48f8c39f9d34bb31e433db06e30b82195` |
 
-Each bundle contains `libonnxruntime.so.1.31.0` and
-`libonnxruntime_providers_shared.so`.
+Linux bundles contain `libonnxruntime.so.1.31.0` and
+`libonnxruntime_providers_shared.so`. The Windows release zip contains
+`onnxruntime.dll` and `onnxruntime_providers_shared.dll` from the official
+archive.
+
+## Microsoft Visual C++ Redistributable runtime
+
+Windows release zips include app-local copies of the Microsoft Visual C++
+Redistributable CRT DLLs (the `Microsoft.VC*.CRT` folder from the Visual Studio
+installation, such as `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll`, and
+`vcruntime140_1.dll`) so the target machine needs no separate runtime
+installation. These Microsoft DLLs are redistributed unmodified under the
+Microsoft Visual Studio license terms; they are not part of this project's
+source code or its Apache-2.0 license.
 
 ## Models
 
@@ -35,7 +49,8 @@ The PP-OCRv6 detection/recognition ONNX models and the PP-OCRv4 mobile
 text-line orientation classifier are fetched from
 [RapidAI/RapidOCR](https://github.com/RapidAI/RapidOCR), which is
 Apache-2.0-licensed. Model files are not committed to this repository; they are
-SHA-256 `cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57`):
+downloaded with SHA-256 verification by `scripts/fetch_models.sh` or
+`scripts/fetch_models.ps1`.
 
 Model URLs and hashes:
 
@@ -44,7 +59,8 @@ Model URLs and hashes:
 - `ppocrv6_tiny_dict.txt`, `ppocrv6_dict.txt` (fallback only; usually embedded)
 - `ch_ppocr_mobile_v2.0_cls_infer.onnx` (from `ch_ppocr_mobile_v2.0_cls_mobile.onnx`)
 
-See `models/README.md` and `scripts/fetch_models.sh` for details.
+See `models/README.md`, `scripts/fetch_models.sh`, and `scripts/fetch_models.ps1`
+for details.
 
 ## Development references
 

@@ -1,6 +1,6 @@
 # rapidocr-rs
 
-基于 **Rust + ONNX Runtime (`ort`)** 的 **PP-OCRv6** 文本检测、方向分类与文字识别实现，同时提供一个通过 Unix Domain Socket 调用的本地 OCR sidecar，便于像 FileToText 这样的 Go 主程序以进程边界方式接入。
+基于 **Rust + ONNX Runtime (`ort`)** 的 **PP-OCRv6** 文本检测、方向分类与文字识别实现，同时提供一个本机 sidecar（Unix 上用 Unix Domain Socket，Windows 上用 Named Pipe），便于像 FileToText 这样的 Go 主程序以进程边界方式接入。
 
 本项目是独立实现：运行时不依赖 RapidOCR、Python、OpenCV 或任何参考仓库的代码。算法与协议都是本仓库自己编写的，开发期只把 RapidOCR 当作结果对照的 golden reference。
 
@@ -12,16 +12,21 @@
 - **PP-OCRv6 tiny / small / medium**：按模型目录和 `--tier` 选择，默认 `small`。
 - **两层接口**：
   - 命令行本地 OCR：`rapidocr-rs ocr`
-  - Unix Socket sidecar：`rapidocr-rs serve`，行分隔 JSON 协议，见 [docs/protocol.md](docs/protocol.md)
-- **ONNX Runtime 1.31.0（官方动态库）**：使用微软官方 Linux（x86_64 / aarch64）版 `libonnxruntime.so.1.31.0`，发布包随二进制附带该库与 `libonnxruntime_providers_shared.so`，通过 `$ORIGIN` rpath 从可执行文件同目录加载；目标机无需另装 ONNX Runtime。官方库实测最高依赖 `GLIBC_2.28`、`GLIBCXX_3.4.22`。
+  - 本地 sidecar：`rapidocr-rs serve`，行分隔 JSON 协议；Unix 使用 Unix Domain Socket，Windows 使用 Named Pipe，见 [docs/protocol.md](docs/protocol.md)
+- **ONNX Runtime 1.31.0（官方动态库）**：Linux 使用微软官方 Linux（x86_64 / aarch64）版 `libonnxruntime.so.1.31.0`，发布包随二进制附带该库与 `libonnxruntime_providers_shared.so`，通过 `$ORIGIN` rpath 从可执行文件同目录加载；官方库实测最高依赖 `GLIBC_2.28`、`GLIBCXX_3.4.22`。Windows 使用官方 `onnxruntime-win-x64-1.31.0` 的 `onnxruntime.dll` 与 `onnxruntime_providers_shared.dll`，并随包附带 app-local VC++ CRT DLL；目标机无需另装 ONNX Runtime 或 VC++ 运行库。
 - **资源可控**：默认关闭 ORT CPU memory arena；线程数默认 `min(可用 CPU, 4)`，可显式指定；sidecar 对并发推理串行化，避免多个大张量同时占用内存。
-- **可审计的 sidecar 协议**：严格未知字段校验、请求/图片大小上限、socket 权限 `0600`、结构化错误码、连接级错误隔离。
+- **可审计的 sidecar 协议**：严格未知字段校验、请求/图片大小上限、Unix socket 权限 `0600` / Windows 命名管道的当前用户独占 DACL、结构化错误码、连接级错误隔离。
 
 ## 快速开始
 
-环境要求：Linux x86_64 / aarch64（sidecar 使用 Unix Domain Socket），Rust **≥ 1.92**（用 rustup 安装最新 stable），C/C++ 工具链与 curl。当前在 Debian 13、Rust 1.101.0 上验证。
+环境要求：
 
-目标设备最低要求：**glibc ≥ 2.28** 且 `libstdc++` 提供 `GLIBCXX_3.4.22` + `CXXABI_1.3.11`（Debian 10、RHEL/Rocky 8 等自带版本满足）。要生产 glibc 2.28 兼容产物，请使用下面“glibc 2.28 兼容构建”一节的方式，不要在较新的系统上直接链接。
+- **Linux**：x86_64 或 aarch64，Rust **≥ 1.92**（用 rustup 安装最新 stable），C/C++ 工具链与 curl；sidecar 使用 Unix Domain Socket。
+- **Windows**：目标平台为 Windows 10 及以上 x64；构建机需要 Rust **≥ 1.92**（MSVC 工具链，含 VS C++ Build Tools 与 x64 CRT 可再分发文件）和 PowerShell 5.1+（CI 使用 PowerShell 7 `pwsh`）；下载使用 `curl.exe`（Windows 10 1803+ 自带，缺失时脚本回退到 `Invoke-WebRequest`）。sidecar 使用 Named Pipe，仅支持 x64，不提供 32 位或 ARM64 产物。
+
+当前在 Debian 13、Rust 1.101.0 上验证；Windows 侧由 CI 的 `build-windows` job 在 windows-latest 原生 runner 上验证。
+
+Linux 目标设备最低要求：**glibc ≥ 2.28** 且 `libstdc++` 提供 `GLIBCXX_3.4.22` + `CXXABI_1.3.11`（Debian 10、RHEL/Rocky 8 等自带版本满足）。Windows 目标机为 Windows 10 及以上 x64，解压发布 zip 即可运行。
 
 ```bash
 # 1) 依赖（Debian/Ubuntu）
@@ -49,6 +54,23 @@ scripts/build.sh
 
 > 没有安装 `rustup`、而是使用发行版自带老版本 Rust 时，可能因 `ort 2.0.0-rc.15` 的 MSRV 而无法编译。建议始终用最新 stable。
 
+### Windows (x86_64)
+
+```powershell
+# 1) 拉取 small 档模型（tiny / small / medium / all 都可选）
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_models.ps1 small
+
+# 2) 获取官方 ONNX Runtime 1.31.0 (win-x64) 并构建 release
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
+
+# 3) 打包免安装 zip（含 ORT DLL 与 app-local VC++ CRT DLL，不含模型）
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1
+```
+
+`scripts/build.ps1` 调用 `scripts/fetch_ort.ps1` 下载并校验 `onnxruntime-win-x64-1.31.0.zip`，然后执行 `cargo build --release --locked`。发布包为 `dist/rapidocr-rs-<version>-x86_64-windows.zip`，目标机只需解压并把模型放入同级的 `models/` 即可运行；包内附带 `rapidocr-rs.exe`、`onnxruntime.dll`、`onnxruntime_providers_shared.dll`、`Microsoft.VC*.CRT` 的 CRT DLL、文档与 `.sha256` 校验文件。
+
+可用 `scripts/verify_windows_deps.ps1 -Dir <解压后的目录>` 校验 exe/DLL 的非系统依赖全部随包，并用 `scripts/smoke_sidecar.ps1 -Bin <rapidocr-rs.exe> -ModelsDir <models>` 做端到端冒烟。PowerShell 脚本按 Windows PowerShell 5.1+ 兼容编写，CI 使用 PowerShell 7（`pwsh`），上面的命令以 `pwsh` 为例。
+
 ### glibc 2.28 兼容构建
 
 二进制最终依赖的 glibc 符号版本由**链接环境**决定，因此必须在 glibc 2.28 的构建环境里完成最终链接。仓库使用 `manylinux_2_28`（AlmaLinux 8，glibc 2.28）作为构件环境，链接官方 ONNX Runtime 1.31.0 动态库。脚本会按当前机器架构自动选择 x86_64 或 aarch64 工具链与官方库；CI 同时构建两种架构：
@@ -61,10 +83,11 @@ scripts/build.sh
 make glibc228
 ```
 
-推送 `main`、提交 PR 或手动触发（workflow_dispatch）时，`.github/workflows/ci.yml` 会在 GitHub Actions 中并行构建 x86_64（`ubuntu-24.04`）与 aarch64（`ubuntu-24.04-arm`）两套产物，并在通过后分别上传 artifact：
+推送 `main`、提交 PR 或手动触发（workflow_dispatch）时，`.github/workflows/ci.yml` 会在 GitHub Actions 中并行构建 x86_64（`ubuntu-24.04`）与 aarch64（`ubuntu-24.04-arm`）两套 Linux 产物，并在 windows-latest 原生 runner 上执行 Windows 格式检查、clippy、测试、构建、打包、解压 smoke 与依赖校验，通过后上传 artifact：
 
 - `rapidocr-rs-linux-x86_64-glibc228`
 - `rapidocr-rs-linux-aarch64-glibc228`
+- `rapidocr-rs-windows-x64`
 
 本地 Docker 脚本只构建当前主机架构；要直接构建 aarch64 产物需要 ARM64 主机（CI 已覆盖）。
 
@@ -127,14 +150,24 @@ rapidocr-rs ocr [选项] <图片路径>
 
 ### Sidecar 服务端
 
+Unix（socket 路径默认为 `/tmp/rapidocr-rs.sock`）：
+
 ```bash
 ./target/release/rapidocr-rs serve \
   --socket /tmp/rapidocr-rs.sock \
   --models-dir models --tier small
 ```
 
-- socket 默认 `/tmp/rapidocr-rs.sock`，创建时即使用 `0600` 权限
-- 启动时会清理同路径下已失效的 socket；如果已有进程在监听则拒绝启动
+Windows（`--pipe-name` 默认 `rapidocr-rs-<当前用户 SID>`）：
+
+```powershell
+.\target\release\rapidocr-rs.exe serve `
+  --pipe-name rapidocr-rs-demo `
+  --models-dir models --tier small
+```
+
+- Unix socket 创建时即使用 `0600` 权限；启动时会清理同路径下已失效的 socket，已有进程在监听则拒绝启动
+- Windows 命名管道使用仅当前用户 SID 的受保护 DACL、`FILE_FLAG_FIRST_PIPE_INSTANCE` 单实例保护与 `PIPE_REJECT_REMOTE_CLIENTS`，已有进程在监听则拒绝启动
 - `--max-request-bytes`（默认 64 MiB）、`--max-image-bytes`（默认 32 MiB）、`--idle-timeout-secs`（默认 300）、`--max-connections`（默认 32）
 - 服务端不主动下载模型，不执行任何外部程序
 - 同一时刻只运行一个 OCR 推理，其他请求按互斥锁排队；健康检查不占用推理锁
@@ -146,11 +179,16 @@ rapidocr-rs ocr [选项] <图片路径>
   --json tests/fixtures/sample_en_zh.png
 ```
 
-客户端会读取图片、base64 编码、发送一条 `ocr` 请求并打印结果。它适合手工联调；生产集成建议按 [docs/protocol.md](docs/protocol.md) 直接实现 Unix Socket 客户端。
+```powershell
+.\target\release\rapidocr-rs.exe client --pipe-name rapidocr-rs-demo `
+  --json tests\fixtures\sample_en_zh.png
+```
+
+客户端会读取图片、base64 编码、发送一条 `ocr` 请求并打印结果。它适合手工联调；生产集成建议按 [docs/protocol.md](docs/protocol.md) 实现 Unix Socket 或 Windows Named Pipe 客户端。
 
 ## Sidecar 协议速览
 
-传输：Unix Domain Socket。每行一条 UTF-8 JSON 请求，每行一条 JSON 响应；支持在同一连接上连续发送多条请求。
+传输：Unix 上为 Unix Domain Socket，Windows 上为 Named Pipe（字节流）。两种传输使用相同的行分隔 JSON 协议：每行一条 UTF-8 JSON 请求，每行一条 JSON 响应；支持在同一连接上连续发送多条请求。
 
 ```json
 {"op":"health","id":"h1"}
@@ -229,10 +267,15 @@ cargo fmt --all -- --check
 scripts/smoke_sidecar.sh   # 真实启动 sidecar + bundled client 的端到端 smoke test
 ```
 
-当前有 26 个单元测试与 3 个集成测试。集成测试覆盖：
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify_windows_deps.ps1 -Dir <package-dir>
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_sidecar.ps1
+```
+
+Linux 上有 26 个单元测试，Windows 额外包含 6 个命名管道/ACL 单元测试；当前有 4 个集成测试。集成测试覆盖：
 
 - 真实加载 small 模型并识别 `tests/fixtures/sample_en_zh.png`（中英文、混合行）
-- 启动真实 sidecar 子进程，验证 `0600` socket、`health`、`ocr`、畸形 JSON 错误隔离
+- 启动真实 sidecar 子进程，验证 Unix `0600` socket 或 Windows 命名管道、`health`、`ocr`、畸形 JSON 错误隔离与同端点二次启动拒绝
 - 非图片字节被拒绝
 
 如果模型文件不存在，依赖模型的集成测试会打印 skip 提示并正常返回，方便在没有模型的 CI 机器上跑其余测试。
@@ -284,18 +327,20 @@ src/
   image.rs                 # 解码、EXIF、alpha、透视裁剪、旋转
   resize.rs                # 固定点双线性缩放、归一化
   model.rs                 # ORT 环境、会话构建、tensor 契约校验
-  protocol.rs, server.rs   # sidecar 协议与 Unix Socket 服务
+  protocol.rs, server.rs   # sidecar 协议与跨平台服务
+  transport.rs, transport/ # Unix Socket / Windows Named Pipe 本地传输
   config.rs, types.rs      # 配置与输出类型
 tests/                     # 集成测试与自生成的测试图片
-scripts/                   # 模型下载、RapidOCR 对照、smoke test
+scripts/                   # 模型下载、RapidOCR 对照、构建/打包/smoke test（Linux bash 与 Windows PowerShell）
 docs/protocol.md           # sidecar 协议完整说明
 models/README.md           # 模型命名、来源与校验
 ```
 
 ## 已知限制
 
-- sidecar 只支持 Unix Domain Socket；Windows 需要改成 Named Pipe 或 localhost TCP，目前未实现。
-- sidecar 没有 TLS/鉴权层，安全性依赖 socket 文件权限（`0600`）和本机账户隔离。
+- sidecar 在 Unix 上只支持 Unix Domain Socket，在 Windows 上只支持 Named Pipe；不提供 localhost TCP 传输。
+- sidecar 没有 TLS/鉴权层，安全性依赖 Unix socket 文件权限（`0600`）或 Windows 命名管道的当前用户独占 DACL 与本机账户隔离；同账户恶意进程不在威胁模型内。
+- Windows 支持仅限 Windows 10 及以上 x64；不提供 32 位或 ARM64 产物，发布 zip 不含模型。
 - 请求图片以 base64 放在 JSON 中，有约 33% 的传输开销；对超大图建议在调用方先压缩或切片。
 - 未实现 `return_word_box` 单字框、多页 PDF、GPU/CUDA EP。当前只使用 CPUExecutionProvider，以获得最简单、可复现的部署。
 - 识别结果中的 `box` 为原图像素坐标，顺序为左上、右上、右下、左下；sidecar 会保证每条有效行都有该字段，但不对框做像素级跨实现一致性承诺。
@@ -304,4 +349,4 @@ models/README.md           # 模型命名、来源与校验
 
 - 本仓库代码：Apache-2.0，见 [LICENSE](LICENSE)。
 - 模型：来自 [RapidAI/RapidOCR](https://github.com/RapidAI/RapidOCR) 的 APACHE-2.0 发布物，具体来源与 SHA-256 见 [models/README.md](models/README.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- Rust 依赖：`ort` (MIT OR Apache-2.0)、`image` (MIT OR Apache-2.0)、`clap`、`serde`、`base64`、`thiserror`、`kamadak-exif`、`libc` 等，许可证以各自 crate 为准。
+- Rust 依赖：`ort` (MIT OR Apache-2.0)、`image` (MIT OR Apache-2.0)、`clap`、`serde`、`base64`、`thiserror`、`kamadak-exif`、`libc`、`windows-sys` 等，许可证以各自 crate 为准。

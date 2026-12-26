@@ -1,25 +1,38 @@
 # Sidecar protocol (version 1)
 
-`rapidocr-rs serve` exposes a newline-delimited JSON protocol over a Unix Domain
-Socket. It is intended for trusted local processes such as FileToText.
+`rapidocr-rs serve` exposes a newline-delimited JSON protocol over a local
+transport intended for trusted local processes such as FileToText: a Unix
+domain socket on Unix and a named pipe on Windows.
 
 ## Transport
 
-- Unix domain socket (`AF_UNIX`, `SOCK_STREAM`), created with mode `0600`.
+- Unix: Unix domain socket (`AF_UNIX`, `SOCK_STREAM`), created with mode
+  `0600`. The default socket path is `/tmp/rapidocr-rs.sock`, selected by
+  `--socket`.
+- Windows: named pipe in byte-stream mode. `--pipe-name <NAME>` addresses the
+  pipe `\\.\pipe\<NAME>`; the default name is
+  `rapidocr-rs-<current user SID>`. The server creates the pipe with a
+  protected DACL granting access only to the current user SID,
+  `FILE_FLAG_FIRST_PIPE_INSTANCE`, and `PIPE_REJECT_REMOTE_CLIENTS`, so remote
+  clients are rejected. Pipe names must be non-empty, contain no path
+  separators, and fit the Windows pipe-name limit.
+Common framing and limits:
 - One UTF-8 JSON object per line. Lines are separated by `\n`; a trailing `\r`
   is accepted and stripped.
 - One response line per request, in the same order. Multiple requests may be
   sent on one connection.
-- The default socket path is `/tmp/rapidocr-rs.sock`.
 - Default limits: 64 MiB per request frame, 32 MiB per decoded image, 32
   concurrent connections, 300 s idle timeout per connection.
 - The server has no TLS or application-level authentication. Filesystem
-  permissions on the socket are the trust boundary. Run the client and server
-  under the same Unix user or a controlled group, and do not place the socket
-  in a world-writable directory without the sticky bit.
+  permissions on the socket are the trust boundary on Unix; on Windows, the
+  named pipe DACL (current user only) and remote-client rejection are the trust
+  boundary. Processes running under the same account are trusted on both
+  platforms. Run the client and server under the same account, and do not
+  place the Unix socket in a world-writable directory without the sticky bit.
 
-The server cleans up stale sockets on startup. If another process is already
-accepting on the path, startup fails with a configuration error.
+On Unix, the server cleans up stale sockets on startup. On both platforms, if
+another process is already accepting on the endpoint, startup fails with a
+configuration error.
 
 ## Requests
 
@@ -192,8 +205,9 @@ closes normally.
 5. For large images, resize/split on the caller side first. Very wide inputs
    can be upscaled substantially by the detector's `limit_side_len=min`
    policy, increasing latency and memory.
-6. Use the socket file permissions (`0600`) as the access-control boundary;
-   never expose the path to untrusted users.
+6. Use the socket file permissions (`0600`) or Windows named pipe DACL as the
+   access-control boundary; never lower those permissions or expose the
+   endpoint to untrusted users.
 
 ## Minimal Go client
 
@@ -296,6 +310,11 @@ func OCR(socket string, image []byte, opts *Options) (*Result, error) {
 	return resp.Result, nil
 }
 ```
+
+This example uses a Unix domain socket. On Windows, connect to
+`\\.\pipe\<name>` with a named-pipe client (for example `go-winio`) and reuse
+the same line-delimited JSON framing and deadlines; no protocol changes are
+needed.
 
 For content larger than the configured image limit, the client can reject the
 request before base64 encoding to avoid useless network I/O.

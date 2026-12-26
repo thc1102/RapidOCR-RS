@@ -11,8 +11,9 @@ mod model;
 pub mod protocol;
 mod rec;
 mod resize;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod server;
+pub mod transport;
 pub mod types;
 
 pub use config::{

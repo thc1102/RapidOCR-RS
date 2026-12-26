@@ -1,13 +1,7 @@
-//! Unix-domain-socket sidecar server.
+//! Sidecar server over a Unix domain socket or a Windows named pipe.
 
 use std::{
-    fs,
     io::{self, BufRead, BufReader, BufWriter, Write},
-    os::unix::{
-        fs::{FileTypeExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
-    },
-    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -15,6 +9,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Serialize;
@@ -24,13 +21,26 @@ use crate::{
     engine::{EngineInfo, OcrEngine},
     error::{Error, Result},
     protocol::{PROTOCOL_VERSION, Request, Response},
+    transport::LocalStream,
     types::RecognizeOptions,
 };
+
+#[cfg(unix)]
+#[path = "server/unix.rs"]
+mod imp;
+#[cfg(windows)]
+#[path = "server/windows.rs"]
+mod imp;
 
 /// Configuration for the sidecar listener.
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
+    /// Unix domain socket path. Unix only.
+    #[cfg(unix)]
     pub socket_path: PathBuf,
+    /// Named pipe name without the `\\.\pipe\` prefix. Windows only.
+    #[cfg(windows)]
+    pub pipe_name: String,
     pub max_request_bytes: usize,
     pub max_image_bytes: usize,
     pub idle_timeout: Duration,
@@ -38,9 +48,21 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
+    #[cfg(unix)]
     pub fn new(socket_path: impl Into<PathBuf>) -> Self {
         Self {
             socket_path: socket_path.into(),
+            max_request_bytes: 64 * 1024 * 1024,
+            max_image_bytes: 32 * 1024 * 1024,
+            idle_timeout: Duration::from_secs(300),
+            max_connections: 32,
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn new(pipe_name: impl Into<String>) -> Self {
+        Self {
+            pipe_name: pipe_name.into(),
             max_request_bytes: 64 * 1024 * 1024,
             max_image_bytes: 32 * 1024 * 1024,
             idle_timeout: Duration::from_secs(300),
@@ -55,28 +77,6 @@ struct State {
     started: Instant,
     active_connections: Arc<AtomicUsize>,
     max_connections: usize,
-}
-
-struct SocketGuard(PathBuf);
-
-impl Drop for SocketGuard {
-    fn drop(&mut self) {
-        if let Ok(metadata) = fs::symlink_metadata(&self.0)
-            && metadata.file_type().is_socket()
-        {
-            let _ = fs::remove_file(&self.0);
-        }
-    }
-}
-
-struct UmaskGuard(libc::mode_t);
-
-impl Drop for UmaskGuard {
-    fn drop(&mut self) {
-        unsafe {
-            libc::umask(self.0);
-        }
-    }
 }
 
 struct ConnectionGuard {
@@ -96,11 +96,22 @@ struct ConnectionLimits {
     idle_timeout: Duration,
 }
 
-/// Bind the socket and serve until the listener fails or the process exits.
+/// Bind the endpoint and serve until the listener fails or the process exits.
 pub fn run(config: ServerConfig, engine: OcrEngine) -> Result<()> {
-    if config.socket_path.as_os_str().is_empty() {
-        return Err(Error::Config("socket path must not be empty".to_string()));
-    }
+    #[cfg(unix)]
+    let endpoint = {
+        if config.socket_path.as_os_str().is_empty() {
+            return Err(Error::Config("socket path must not be empty".to_string()));
+        }
+        config.socket_path
+    };
+    #[cfg(windows)]
+    let endpoint = {
+        if config.pipe_name.is_empty() {
+            return Err(Error::Config("pipe name must not be empty".to_string()));
+        }
+        config.pipe_name
+    };
     if config.max_request_bytes == 0 || config.max_image_bytes == 0 {
         return Err(Error::Config(
             "request and image limits must be greater than zero".to_string(),
@@ -111,15 +122,6 @@ pub fn run(config: ServerConfig, engine: OcrEngine) -> Result<()> {
             "max_connections must be greater than zero".to_string(),
         ));
     }
-
-    prepare_socket_path(&config.socket_path)?;
-    let listener = {
-        // Ensure the socket is created with 0600 even before we chmod it.
-        let _umask = UmaskGuard(unsafe { libc::umask(0o177) });
-        UnixListener::bind(&config.socket_path)?
-    };
-    fs::set_permissions(&config.socket_path, fs::Permissions::from_mode(0o600))?;
-    let _socket_guard = SocketGuard(config.socket_path.clone());
 
     let state = Arc::new(State {
         info: engine.info().clone(),
@@ -134,102 +136,47 @@ pub fn run(config: ServerConfig, engine: OcrEngine) -> Result<()> {
         idle_timeout: config.idle_timeout,
     };
 
-    eprintln!(
-        "rapidocr-rs: listening on {} (det={}, rec={}, cls={}, dictionary={} entries, threads={}/{})",
-        config.socket_path.display(),
-        state.info.det_model,
-        state.info.rec_model,
-        state.info.cls_model.as_deref().unwrap_or("disabled"),
-        state.info.dictionary_entries,
-        state.info.intra_threads,
-        state.info.inter_threads,
-    );
-
-    for incoming in listener.incoming() {
-        let stream = match incoming {
-            Ok(stream) => stream,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(Error::Io(error)),
-        };
-
-        let active = state.active_connections.fetch_add(1, Ordering::SeqCst) + 1;
-        if active > state.max_connections {
-            state.active_connections.fetch_sub(1, Ordering::SeqCst);
-            let mut writer = BufWriter::new(stream);
-            let error = Error::Busy(format!(
-                "{} concurrent connections are already active",
-                state.max_connections
-            ));
-            let _ = write_response(&mut writer, &Response::from_error(None, &error));
-            continue;
-        }
-        let guard = ConnectionGuard {
-            active: Arc::clone(&state.active_connections),
-        };
-        let state = Arc::clone(&state);
-        let spawn = thread::Builder::new()
-            .name("rapidocr-conn".to_string())
-            .spawn(move || {
-                let _guard = guard;
-                handle_connection(stream, state, limits);
-            });
-        if let Err(error) = spawn {
-            eprintln!("rapidocr-rs: failed to spawn connection thread: {error}");
-        }
-    }
-    Ok(())
+    imp::listen(endpoint, state, limits)
 }
 
-fn prepare_socket_path(path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
+fn incoming(stream: LocalStream, state: &Arc<State>, limits: ConnectionLimits) {
+    let active = state.active_connections.fetch_add(1, Ordering::SeqCst) + 1;
+    if active > state.max_connections {
+        state.active_connections.fetch_sub(1, Ordering::SeqCst);
+        let mut writer = BufWriter::new(stream);
+        let error = Error::Busy(format!(
+            "{} concurrent connections are already active",
+            state.max_connections
+        ));
+        let _ = write_response(&mut writer, &Response::from_error(None, &error));
+        return;
     }
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            if !metadata.file_type().is_socket() {
-                return Err(Error::Config(format!(
-                    "{} already exists and is not a Unix socket",
-                    path.display()
-                )));
-            }
-            match UnixStream::connect(path) {
-                Ok(_) => {
-                    return Err(Error::Config(format!(
-                        "{} is already being served by another process",
-                        path.display()
-                    )));
-                }
-                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
-                    fs::remove_file(path)?;
-                }
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    return Err(Error::Config(format!(
-                        "cannot probe existing socket {}: {error}",
-                        path.display()
-                    )));
-                }
-            }
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(Error::Io(error)),
+    let guard = ConnectionGuard {
+        active: Arc::clone(&state.active_connections),
+    };
+    let state = Arc::clone(state);
+    let spawn = thread::Builder::new()
+        .name("rapidocr-conn".to_string())
+        .spawn(move || {
+            let _guard = guard;
+            handle_connection(stream, state, limits);
+        });
+    if let Err(error) = spawn {
+        eprintln!("rapidocr-rs: failed to spawn connection thread: {error}");
     }
-    Ok(())
 }
 
-fn handle_connection(stream: UnixStream, state: Arc<State>, limits: ConnectionLimits) {
+fn handle_connection(stream: LocalStream, state: Arc<State>, limits: ConnectionLimits) {
     if let Err(error) = stream.set_read_timeout(Some(limits.idle_timeout)) {
-        eprintln!("rapidocr-rs: failed to set socket read timeout: {error}");
+        eprintln!("rapidocr-rs: failed to set connection read timeout: {error}");
     }
     if let Err(error) = stream.set_write_timeout(Some(Duration::from_secs(60))) {
-        eprintln!("rapidocr-rs: failed to set socket write timeout: {error}");
+        eprintln!("rapidocr-rs: failed to set connection write timeout: {error}");
     }
     let reader_stream = match stream.try_clone() {
         Ok(stream) => stream,
         Err(error) => {
-            eprintln!("rapidocr-rs: failed to clone client socket: {error}");
+            eprintln!("rapidocr-rs: failed to clone connection stream: {error}");
             return;
         }
     };
@@ -346,7 +293,7 @@ fn decode_image_base64(encoded: &str, max_image_bytes: usize) -> Result<Vec<u8>>
     Ok(bytes)
 }
 
-fn write_response(writer: &mut BufWriter<UnixStream>, response: &Response) -> io::Result<()> {
+fn write_response(writer: &mut BufWriter<LocalStream>, response: &Response) -> io::Result<()> {
     let mut line = serde_json::to_vec(response)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     line.push(b'\n');
