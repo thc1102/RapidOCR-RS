@@ -2,10 +2,10 @@
 # Build rapidocr-rs against the official ONNX Runtime 1.31.0 Windows x64 library.
 #
 # Usage:
-#   pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 [-Debug]
+#   pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 [-DebugBuild]
 
 param(
-    [switch]$Debug,
+    [switch]$DebugBuild,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$CargoArgs
 )
@@ -16,7 +16,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 $profileArgs = @('--release')
-if ($Debug) {
+if ($DebugBuild) {
     $profileArgs = @()
 }
 $extraArgs = @()
