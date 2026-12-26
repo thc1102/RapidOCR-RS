@@ -54,13 +54,26 @@ if ($exeDirs.Count -eq 0) {
     throw "cargo test --no-run reported no executable artifacts"
 }
 $dlls = @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')
+$dllHashes = @{}
+foreach ($dll in $dlls) {
+    $source = Join-Path $ortLib $dll
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "missing ONNX Runtime DLL: $source"
+    }
+    $dllHashes[$dll] = (Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash
+}
 foreach ($dir in $exeDirs) {
     foreach ($dll in $dlls) {
         $source = Join-Path $ortLib $dll
-        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-            throw "missing ONNX Runtime DLL: $source"
+        $destination = Join-Path $dir $dll
+        if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            $destinationHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $destination).Hash
+            if ($destinationHash -eq $dllHashes[$dll]) {
+                continue
+            }
+            Remove-Item -Force -LiteralPath $destination
         }
-        Copy-Item -LiteralPath $source -Destination (Join-Path $dir $dll) -Force
+        Copy-Item -LiteralPath $source -Destination $destination -Force
     }
 }
 
