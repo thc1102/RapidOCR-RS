@@ -63,51 +63,136 @@ jobs:
           cargo fmt --all -- --check
           if ($LASTEXITCODE -ne 0) { throw "cargo fmt failed" }
 
-      - name: Fetch models and ONNX Runtime, lint and test
+      - name: Fetch models
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_models.ps1 small
-          if ($LASTEXITCODE -ne 0) { throw "fetch_models.ps1 failed" }
-          $ortLib = (pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_ort.ps1 | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $ortLib) { throw "fetch_ort.ps1 failed" }
+          function Fail([string]$Title, [string]$Text) {
+            $tail = $Text.Trim()
+            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=$Title::$encoded"
+            exit 1
+          }
+          $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_models.ps1 small 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'fetch_models' $output }
+
+      - name: Fetch ONNX Runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fail([string]$Title, [string]$Text) {
+            $tail = $Text.Trim()
+            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=$Title::$encoded"
+            exit 1
+          }
+          $outFile = Join-Path $env:RUNNER_TEMP 'fetch_ort.out.log'
+          $errFile = Join-Path $env:RUNNER_TEMP 'fetch_ort.err.log'
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_ort.ps1 1> $outFile 2> $errFile
+          $code = $LASTEXITCODE
+          $out = if (Test-Path -LiteralPath $outFile) { Get-Content -Raw -LiteralPath $outFile } else { '' }
+          $err = if (Test-Path -LiteralPath $errFile) { Get-Content -Raw -LiteralPath $errFile } else { '' }
+          Write-Host $out
+          Write-Host $err
+          if ($code -ne 0) { Fail 'fetch_ort' ($err + "`n" + $out) }
+          $ortLib = ($out | Out-String).Trim()
+          if (-not $ortLib) { Fail 'fetch_ort' 'fetch_ort.ps1 did not print the ONNX Runtime lib directory' }
           "ORT_LIB_PATH=$ortLib" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "ORT_PREFER_DYNAMIC_LINK=1" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          $env:ORT_LIB_PATH = $ortLib
-          $env:ORT_PREFER_DYNAMIC_LINK = '1'
-          cargo clippy --all-targets --locked -- -D warnings
-          if ($LASTEXITCODE -ne 0) { throw "cargo clippy failed" }
-          cargo test --locked
-          if ($LASTEXITCODE -ne 0) { throw "cargo test failed" }
 
-      - name: Build, package and verify extracted bundle
+      - name: Clippy
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
-          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed" }
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1
-          if ($LASTEXITCODE -ne 0) { throw "package_release.ps1 failed" }
+          function Fail([string]$Title, [string]$Text) {
+            $tail = $Text.Trim()
+            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=$Title::$encoded"
+            exit 1
+          }
+          $output = & cargo clippy --all-targets --locked -- -D warnings 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'cargo_clippy' $output }
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fail([string]$Title, [string]$Text) {
+            $tail = $Text.Trim()
+            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=$Title::$encoded"
+            exit 1
+          }
+          $output = & cargo test --locked 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'cargo_test' $output }
+
+      - name: Build release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fail([string]$Title, [string]$Text) {
+            $tail = $Text.Trim()
+            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=$Title::$encoded"
+            exit 1
+          }
+          $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'build' $output }
+
+      - name: Package, verify extracted bundle and smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fail([string]$Title, [string]$Text) {
+            $tail = $Text.Trim()
+            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=$Title::$encoded"
+            exit 1
+          }
+          $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'package' $output }
 
           $zip = @(Get-ChildItem -Path dist -Filter 'rapidocr-rs-*-x86_64-windows.zip')
-          if ($zip.Count -ne 1) { throw "expected exactly one Windows zip in dist" }
+          if ($zip.Count -ne 1) { Fail 'package' "expected exactly one Windows zip in dist, found $($zip.Count)" }
           $zipPath = $zip[0].FullName
           $shaPath = "$zipPath.sha256"
           $expected = ((Get-Content -Raw -LiteralPath $shaPath).Trim() -split '\s+')[0]
           $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
-          if ($expected -ne $actual) { throw "sha256 mismatch: $expected != $actual" }
+          if ($expected -ne $actual) { Fail 'package' "sha256 mismatch: $expected != $actual" }
 
           $unpacked = Join-Path $env:RUNNER_TEMP 'rapidocr-rs-windows-unpacked'
           if (Test-Path -LiteralPath $unpacked) { Remove-Item -Recurse -Force -LiteralPath $unpacked }
           Expand-Archive -LiteralPath $zipPath -DestinationPath $unpacked
           $dirs = @(Get-ChildItem -LiteralPath $unpacked -Directory)
-          if ($dirs.Count -ne 1) { throw "expected one top-level directory in the Windows zip" }
+          if ($dirs.Count -ne 1) { Fail 'package' 'expected one top-level directory in the Windows zip' }
           $pkgDir = $dirs[0].FullName
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify_windows_deps.ps1 -Dir $pkgDir
-          if ($LASTEXITCODE -ne 0) { throw "verify_windows_deps.ps1 failed" }
+
+          $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify_windows_deps.ps1 -Dir $pkgDir 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'verify_deps' $output }
+
           $exe = Join-Path $pkgDir 'rapidocr-rs.exe'
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_sidecar.ps1 -Bin $exe -ModelsDir (Join-Path $PWD 'models')
-          if ($LASTEXITCODE -ne 0) { throw "smoke_sidecar.ps1 failed" }
+          $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_sidecar.ps1 -Bin $exe -ModelsDir (Join-Path $PWD 'models') 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -ne 0) { Fail 'smoke' $output }
 
       - name: Upload Windows release bundle
         uses: actions/upload-artifact@v4
