@@ -69,7 +69,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Fail([string]$Title, [string]$Text) {
             $tail = $Text.Trim()
-            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
             $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=$Title::$encoded"
             exit 1
@@ -85,7 +85,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Fail([string]$Title, [string]$Text) {
             $tail = $Text.Trim()
-            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
             $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=$Title::$encoded"
             exit 1
@@ -110,7 +110,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Fail([string]$Title, [string]$Text) {
             $tail = $Text.Trim()
-            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
             $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=$Title::$encoded"
             exit 1
@@ -126,7 +126,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Fail([string]$Title, [string]$Text) {
             $tail = $Text.Trim()
-            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
             $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=$Title::$encoded"
             exit 1
@@ -142,7 +142,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Fail([string]$Title, [string]$Text) {
             $tail = $Text.Trim()
-            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
             $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=$Title::$encoded"
             exit 1
@@ -158,7 +158,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           function Fail([string]$Title, [string]$Text) {
             $tail = $Text.Trim()
-            if ($tail.Length -gt 6000) { $tail = $tail.Substring($tail.Length - 6000) }
+            if ($tail.Length -gt 3500) { $tail = $tail.Substring($tail.Length - 3500) }
             $encoded = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Host "::error title=$Title::$encoded"
             exit 1

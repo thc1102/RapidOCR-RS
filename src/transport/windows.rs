@@ -606,17 +606,13 @@ mod tests {
     #[test]
     fn listener_creates_owner_only_pipe_acl() {
         let name = unique_pipe_name("acl");
-        let listener = PipeListener::bind(&name).expect("bind pipe");
-        let handle = listener
-            .pending
-            .as_ref()
-            .expect("pending pipe instance")
-            .raw();
+        let _listener = PipeListener::bind(&name).expect("bind pipe");
+        let client = LocalStream::connect(&name).expect("connect to pipe");
         let mut dacl: *mut ACL = ptr::null_mut();
         let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
         let result = unsafe {
             GetSecurityInfo(
-                handle,
+                client.handle.raw(),
                 SE_KERNEL_OBJECT,
                 DACL_SECURITY_INFORMATION,
                 ptr::null_mut(),
