@@ -66,6 +66,6 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1
 - `dist/rapidocr-rs-<version>-<x86_64|aarch64>-linux-glibc228.tar.gz`
 - 同名 `.sha256`
 
-版本来自 [Cargo.toml](../Cargo.toml)（当前 `0.1.0`）。CI 在 x86_64 与 aarch64 两个 runner 上执行同一脚本并上传 artifact（保留 14 天）。包内容与校验口径见 [README.md](../README.md) 与 [scripts/verify_glibc228.sh](../scripts/verify_glibc228.sh)；包布局的 owner 是 [scripts/package_release.sh](../scripts/package_release.sh)。
+版本来自 [Cargo.toml](../Cargo.toml)（当前 `0.2.0`）。CI 在 x86_64 与 aarch64 两个 runner 上执行同一脚本并上传 artifact（保留 14 天）。包内容与校验口径见 [README.md](../README.md) 与 [scripts/verify_glibc228.sh](../scripts/verify_glibc228.sh)；包布局的 owner 是 [scripts/package_release.sh](../scripts/package_release.sh)。
 
 Windows 发布物在 Windows x64 上通过 [scripts/build.ps1](../scripts/build.ps1) 与 [scripts/package_release.ps1](../scripts/package_release.ps1) 生成 `dist/rapidocr-rs-<version>-x86_64-windows.zip` 与同名 `.sha256`；打包时调用 [scripts/verify_windows_deps.ps1](../scripts/verify_windows_deps.ps1) 检查所有 PE 的非系统 DLL 依赖均已随包。CI 的 `build-windows` 在解压产物上再执行一次依赖校验与 [scripts/smoke_sidecar.ps1](../scripts/smoke_sidecar.ps1)，并上传 `rapidocr-rs-windows-x64` artifact（保留 14 天）。Windows 发布物仅支持 x64，目标机为 Windows 10 及以上，解压即用、无需安装 VC++ 运行库。

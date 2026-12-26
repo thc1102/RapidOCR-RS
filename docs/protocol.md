@@ -114,7 +114,7 @@ and is `null` when the request could not be parsed or the id was omitted.
   "protocol": 1,
   "uptime_ms": 12345,
   "engine": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "det_model": "models/PP-OCRv6_det_small.onnx",
     "rec_model": "models/PP-OCRv6_rec_small.onnx",
     "cls_model": "models/ch_ppocr_mobile_v2.0_cls_infer.onnx",
