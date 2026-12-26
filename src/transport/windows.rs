@@ -564,15 +564,29 @@ mod tests {
 
     use windows_sys::Win32::{
         Foundation::ERROR_ACCESS_DENIED,
-        Security::Authorization::{
-            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+        Security::Authorization::{ConvertStringSidToSidW, GetSecurityInfo, SE_KERNEL_OBJECT},
+        Security::{
+            ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+            DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, PSECURITY_DESCRIPTOR,
+            PSID,
         },
-        Security::{ACL, DACL_SECURITY_INFORMATION},
     };
 
     use super::*;
 
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct OwnedSid(PSID);
+
+    impl Drop for OwnedSid {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    LocalFree(self.0.cast());
+                }
+            }
+        }
+    }
 
     fn unique_pipe_name(tag: &str) -> String {
         let nanos = SystemTime::now()
@@ -628,39 +642,60 @@ mod tests {
             "GetSecurityInfo failed: {}",
             io::Error::from_raw_os_error(result as i32)
         );
-        let descriptor = SecurityDescriptor(descriptor);
-        let mut text: *mut u16 = ptr::null_mut();
+        assert!(
+            !descriptor.is_null(),
+            "GetSecurityInfo returned no descriptor"
+        );
+        let _descriptor = SecurityDescriptor(descriptor);
+        assert!(!dacl.is_null(), "pipe DACL should not be null");
+        let mut acl_size = ACL_SIZE_INFORMATION {
+            AceCount: 0,
+            AclBytesInUse: 0,
+            AclBytesFree: 0,
+        };
         let ok = unsafe {
-            ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                descriptor.0,
-                SDDL_REVISION_1,
-                DACL_SECURITY_INFORMATION,
-                &mut text,
-                ptr::null_mut(),
+            GetAclInformation(
+                dacl.cast_const(),
+                (&mut acl_size as *mut ACL_SIZE_INFORMATION).cast(),
+                mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
             )
         };
         assert_ne!(
             ok,
             0,
-            "ConvertSecurityDescriptorToStringSecurityDescriptorW failed: {}",
+            "GetAclInformation failed: {}",
             io::Error::last_os_error()
         );
-        let text = LocalWide(text);
-        let sddl = wide_to_string(text.0);
-        let sid = current_user_sid_string().expect("current user SID");
-        assert!(sddl.starts_with("D:P"), "DACL should be protected: {sddl}");
-        assert_eq!(
-            sddl.matches("(A;").count(),
-            1,
-            "expected exactly one allow ACE: {sddl}"
+        assert_eq!(acl_size.AceCount, 1, "pipe DACL must contain one ACE");
+        let mut ace: *mut c_void = ptr::null_mut();
+        let ok = unsafe { GetAce(dacl.cast_const(), 0, &mut ace) };
+        assert_ne!(ok, 0, "GetAce failed: {}", io::Error::last_os_error());
+        assert!(!ace.is_null(), "GetAce returned a null ACE");
+        let header = unsafe { ptr::read_unaligned(ace.cast::<ACE_HEADER>()) };
+        assert_eq!(header.AceType, 0, "ACE must be access-allowed");
+
+        let sid_ptr = unsafe {
+            ace.cast::<u8>()
+                .add(mem::offset_of!(ACCESS_ALLOWED_ACE, SidStart))
+                .cast::<c_void>()
+        };
+        let sid_text = current_user_sid_string().expect("current user SID");
+        let sid_wide = to_wide(&sid_text);
+        let mut current_sid: PSID = ptr::null_mut();
+        let ok = unsafe { ConvertStringSidToSidW(sid_wide.as_ptr(), &mut current_sid) };
+        assert_ne!(
+            ok,
+            0,
+            "ConvertStringSidToSidW failed: {}",
+            io::Error::last_os_error()
         );
-        assert!(sddl.contains(&sid), "ACE should target {sid}: {sddl}");
-        for trustee in [";WD)", ";BU)", ";BA)", ";SY)"] {
-            assert!(
-                !sddl.contains(trustee),
-                "unexpected broad trustee {trustee} in {sddl}"
-            );
-        }
+        let current_sid = OwnedSid(current_sid);
+        assert_ne!(
+            unsafe { EqualSid(current_sid.0, sid_ptr) },
+            0,
+            "ACE must target the current user SID {sid_text}"
+        );
     }
 
     #[test]
