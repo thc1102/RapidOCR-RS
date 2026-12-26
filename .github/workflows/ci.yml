@@ -131,7 +131,7 @@ jobs:
             Write-Host "::error title=$Title::$encoded"
             exit 1
           }
-          $output = & cargo test --locked 2>&1 | Out-String
+          $output = & pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1 2>&1 | Out-String
           $code = $LASTEXITCODE
           Write-Host $output
           if ($code -ne 0) { Fail 'cargo_test' $output }

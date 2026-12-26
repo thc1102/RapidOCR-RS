@@ -65,6 +65,9 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
 
 # 3) 打包免安装 zip（含 ORT DLL 与 app-local VC++ CRT DLL，不含模型）
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1
+
+# 运行测试（把 ORT DLL 放到各测试可执行文件旁，避免加载系统自带的旧版 ORT）
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1
 ```
 
 `scripts/build.ps1` 调用 `scripts/fetch_ort.ps1` 下载并校验 `onnxruntime-win-x64-1.31.0.zip`，然后执行 `cargo build --release --locked`。发布包为 `dist/rapidocr-rs-<version>-x86_64-windows.zip`，目标机只需解压并把模型放入同级的 `models/` 即可运行；包内附带 `rapidocr-rs.exe`、`onnxruntime.dll`、`onnxruntime_providers_shared.dll`、`Microsoft.VC*.CRT` 的 CRT DLL、文档与 `.sha256` 校验文件。

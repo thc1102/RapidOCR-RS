@@ -39,6 +39,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1
 | 发布包 | `make package` | [Makefile](../Makefile)、[scripts/package_release.sh](../scripts/package_release.sh)；release 构建后 |
 | Windows 模型下载 | `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_models.ps1 small` | [scripts/fetch_models.ps1](../scripts/fetch_models.ps1)；Windows 构建前 |
 | Windows ORT 获取与 release 构建 | `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1` | [scripts/build.ps1](../scripts/build.ps1)；Windows 构建后 |
+| Windows 测试 | `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` | [scripts/test.ps1](../scripts/test.ps1)；Windows 改代码后；把校验通过的 ORT DLL 复制到每个测试可执行文件旁，避免 Windows 系统自带的旧版 `onnxruntime.dll` 抢占加载 |
 | Windows 发布包与依赖自包含校验 | `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1`；单独校验：`pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify_windows_deps.ps1 -Dir <package-dir>` | [scripts/package_release.ps1](../scripts/package_release.ps1)、[scripts/verify_windows_deps.ps1](../scripts/verify_windows_deps.ps1)；Windows release 构建后 |
 | Windows sidecar 端到端 smoke | `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_sidecar.ps1 [-Bin <exe>] [-ModelsDir <dir>]` | [scripts/smoke_sidecar.ps1](../scripts/smoke_sidecar.ps1)；改 Windows serve/client/命名管道后 |
 | 文档规范校验 | `python3 .agents/tools/check_project_docs.py --full` | [.agents/tools/check_project_docs.py](../.agents/tools/check_project_docs.py)；改项目文档或 Notes 后 |

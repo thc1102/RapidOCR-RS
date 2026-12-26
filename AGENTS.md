@@ -37,6 +37,7 @@ python3 .agents/tools/check_project_docs.py --full   # 校验项目规范文档
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/fetch_models.ps1 small   # 下载并校验 small 档模型
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1                # 获取 Windows ORT 并 release 构建
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1                 # Windows 测试（ORT DLL 放到测试可执行文件旁）
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_release.ps1      # 生成 zip 并校验随包依赖
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_sidecar.ps1        # named-pipe sidecar 端到端 smoke
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/verify_windows_deps.ps1 -Dir <package-dir>

@@ -13,7 +13,7 @@ Status: implemented
 - Windows sidecar 使用字节流 Named Pipe（[src/transport/windows.rs](../../../../src/transport/windows.rs)、[src/server/windows.rs](../../../../src/server/windows.rs)）。安全属性与 Unix `0600` 对等：受保护 DACL 只授予当前用户 SID、`FILE_FLAG_FIRST_PIPE_INSTANCE` 保证单实例、`PIPE_REJECT_REMOTE_CLIENTS` 拒绝远程客户端；同账户恶意进程与命名抢占不在威胁模型内。读写使用 overlapped I/O 实现连接空闲与写超时。
 - 协议线格式与 `PROTOCOL_VERSION = 1` 不变，仅新增传输承载（[docs/protocol.md](../../../../docs/protocol.md)）。
 - Windows 发布 zip 由 [scripts/package_release.ps1](../../../../scripts/package_release.ps1) 生成，包含 exe、官方 ONNX Runtime x64 DLL、app-local `Microsoft.VC*.CRT` DLL、文档与 `models/README.md` 及 `.sha256`，不包含模型；目标机解压即用、无需安装 VC++ 运行库。[scripts/verify_windows_deps.ps1](../../../../scripts/verify_windows_deps.ps1) 校验每个 PE 的非系统 DLL 导入都已随包。
-- Windows 获取/构建/打包/smoke 使用 PowerShell 脚本（`fetch_ort.ps1`、`fetch_models.ps1`、`build.ps1`、`package_release.ps1`、`smoke_sidecar.ps1`）；CI 新增 `windows-latest` 原生 `build-windows` job，执行 fmt、clippy、测试、release 构建、打包、解压 smoke 与依赖校验。
+- Windows 获取/测试/构建/打包/smoke 使用 PowerShell 脚本（`fetch_ort.ps1`、`fetch_models.ps1`、`test.ps1`、`build.ps1`、`package_release.ps1`、`smoke_sidecar.ps1`）；CI 新增 `windows-latest` 原生 `build-windows` job，执行 fmt、clippy、测试、release 构建、打包、解压 smoke 与依赖校验。Windows 系统的 `System32` 自带旧版 `onnxruntime.dll`（1.17.1）会先于 PATH 命中，因此 `test.ps1` 把校验过的 ORT DLL 复制到每个测试可执行文件同目录，让应用目录优先加载 1.31.0。
 
 ## Alternatives considered
 
@@ -36,4 +36,5 @@ Status: implemented
 - 新增 target-specific `windows-sys` 依赖（`libc` 改为仅 Unix 依赖）；Windows 单元与集成测试只能在 Windows 上执行，依赖 `build-windows` CI 验证。
 - Windows 发布物只能在带 Visual Studio C++ CRT 可再分发文件的 Windows 构建机生成，打包时需定位 `Microsoft.VC*.CRT`（可用 `CRT_DIR` 覆盖）。
 - 新增 `scripts/` 下的 PowerShell 脚本与 Windows CI 门禁；PowerShell 脚本按 5.1+ 兼容编写，CI 使用 `pwsh` 7。
+- Windows 测试不能直接依赖 PATH 定位 ORT；`scripts/test.ps1` 与 CI 负责把 DLL 放到测试可执行文件旁，发布包本身已把 DLL 放在 exe 同目录。
 - 协议文档与 README 同时描述 Unix socket 与 Windows Named Pipe；后续传输或安全属性变更需同步两个平台测试、`verify_windows_deps.ps1` 与 CI。
